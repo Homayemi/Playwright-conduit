@@ -1,0 +1,54 @@
+name: API Regression
+
+# Merge gate: runs the API regression suite on every pull request (and in the
+# merge queue). Make this check "required" under the branch protection rules
+# for your default branch so a dev cannot merge while it is failing.
+on:
+  pull_request:
+    branches: [main, master]
+  merge_group:
+  workflow_dispatch:
+
+concurrency:
+  group: api-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api-regression:
+    name: API regression suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # No `playwright install` needed: these are pure API tests (request
+      # fixture), so no browser binaries are launched.
+      - name: Run API regression suite
+        run: npx playwright test --config=playwright.api.config.ts
+        env:
+          CI: true
+          # Optional overrides. Defaults (demo API + account) are used when unset,
+          # so the gate works even before you configure these.
+          CONDUIT_API_URL: ${{ vars.CONDUIT_API_URL }}
+          CONDUIT_EMAIL: ${{ secrets.CONDUIT_EMAIL }}
+          CONDUIT_PASSWORD: ${{ secrets.CONDUIT_PASSWORD }}
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-regression-report
+          path: |
+            playwright-report/api
+            test-results/api-junit.xml
+          retention-days: 7
